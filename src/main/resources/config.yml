@@ -1,0 +1,113 @@
+# =========================================================
+#  LimboCaptcha - config.yml
+#  Плагин показывает Google reCAPTCHA v2 (через вашу веб-страницу)
+#  игроку ДО того, как он попадёт в лимбо авторизации LimboAuth.
+# =========================================================
+
+# Домен вашего сайта, на котором размещена страница с капчей.
+# Ссылка игроку будет собрана как:
+#   https://<domain><captcha-path>?token=<токен>
+captcha:
+  domain: "example.com"
+  # Путь на сайте, куда ведём игрока (сама страница с виджетом reCAPTCHA v2)
+  path: "/captcha"
+  # Использовать https (true) или http (false) при формировании ссылки
+  use-https: true
+
+# Данные Google reCAPTCHA v2 (https://www.google.com/recaptcha/admin)
+recaptcha:
+  site-key: "YOUR_SITE_KEY"
+  secret-key: "YOUR_SECRET_KEY"
+  # Минимальный score не нужен для v2 (checkbox), параметр оставлен на будущее
+  verify-url: "https://www.google.com/recaptcha/api/siteverify"
+
+# Встроенный HTTP-сервер, который принимает результат проверки капчи
+# с вашего сайта (сайт делает POST-запрос сюда после успешного
+# прохождения виджета reCAPTCHA).
+http:
+  enabled: true
+  # На каком адресе слушать. 0.0.0.0 - слушать на всех интерфейсах.
+  bind-address: "0.0.0.0"
+  port: 8765
+  # Путь эндпоинта проверки, см. external-example/captcha.html
+  verify-path: "/api/verify"
+  # Секретный ключ, который ваш сайт обязан передавать в заголовке
+  # X-LimboCaptcha-Key, чтобы левые запросы не могли подделывать проверку.
+  api-key: "CHANGE_ME_RANDOM_STRING"
+  # Разрешённые Origin для CORS (адрес вашего сайта с капчей)
+  cors-origin: "https://example.com"
+
+# Хранилище истории всех проверок капчи (кто, когда, статус, IP и т.д.)
+# и опциональная точка интеграции с сайтом "через базу" (см. integration.mode).
+database:
+  # sqlite - локальный файл, ничего дополнительно ставить не надо, но сайт
+  #          на другом хостинге не сможет напрямую писать в эту БД.
+  # mysql  - рекомендуется, если хотите, чтобы сайт (его backend, не браузер!)
+  #          сам записывал ответ капчи прямо в базу (integration.mode: database).
+  type: "sqlite"
+
+  sqlite:
+    # Путь относительно папки плагина (plugins/limbocaptcha/<file>)
+    file: "captcha.db"
+
+  mysql:
+    host: "127.0.0.1"
+    port: 3306
+    database: "limbocaptcha"
+    username: "limbocaptcha"
+    password: "CHANGE_ME"
+    use-ssl: false
+    # Префикс для имён таблиц, если база общая с другими плагинами/сайтом
+    table-prefix: "lc_"
+
+  pool:
+    maximum-pool-size: 6
+    connection-timeout-ms: 5000
+
+# Способ, которым сайт сообщает плагину результат прохождения капчи.
+integration:
+  # http     - сайт (браузер игрока) шлёт POST прямо в HTTP API плагина (см. секцию http выше).
+  #            Просто, но требует держать открытым порт http.port и хранить http.api-key
+  #            прямо в клиентском JS страницы (виден в исходном коде страницы).
+  # database - сайт (СЕРВЕРНЫЙ backend сайта, например PHP-скрипт, а НЕ браузер) сам
+  #            записывает g-recaptcha-response в таблицу captcha_sessions той же базы
+  #            (database.type: mysql). Плагин сам, по расписанию, проверяет этот ответ
+  #            через Google siteverify и обновляет статус. Секреты (google secret-key,
+  #            http.api-key) при этом браузеру вообще не видны - более безопасный вариант.
+  #            Примеры серверных скриптов для сайта: external-example/submit.php,
+  #            external-example/status.php, схема таблицы: external-example/db-schema.sql
+  mode: "http"
+  # Как часто (в миллисекундах) плагин опрашивает БД на предмет новых ответов капчи
+  # от сайта в режиме database.
+  database-poll-interval-ms: 1500
+
+# Настройки лимбо, в которое попадает игрок на время прохождения капчи
+limbo:
+  world:
+    dimension: "OVERWORLD" # OVERWORLD, NETHER, THE_END
+    x: 0.0
+    y: 1000.0
+    z: 0.0
+    yaw: 0.0
+    pitch: 0.0
+
+# Через сколько секунд токен капчи считается просроченным,
+# если игрок не успел её пройти
+token-ttl-seconds: 300
+
+# Сообщения (поддерживается MiniMessage: <green>, <click:open_url:'...'>, <newline> и т.д.)
+messages:
+  captcha-prompt: |-
+    <yellow>Для входа на сервер пройдите проверку captcha.
+    <gray>Нажмите на ссылку ниже, чтобы открыть страницу проверки:
+    <click:open_url:'%link%'><aqua><underlined>%link%</underlined></aqua></click>
+    <gray>После успешного прохождения вы будете автоматически перемещены на авторизацию.
+  captcha-reminder: |-
+    <yellow>Вы ещё не прошли проверку captcha! Ссылка: <click:open_url:'%link%'><aqua>%link%</aqua></click>
+  captcha-success: "<green>Капча пройдена успешно! Переходим к авторизации..."
+  kick-failed: "<red>Не удалось пройти проверку captcha.\n<gray>Переподключитесь и попробуйте снова."
+  kick-timeout: "<red>Время на прохождение captcha истекло.\n<gray>Переподключитесь и попробуйте снова."
+  kick-error: "<red>Произошла ошибка проверки captcha. Попробуйте позже."
+
+# Как часто (в секундах) напоминать игроку в лимбо о необходимости пройти капчу
+reminder-interval-seconds: 20

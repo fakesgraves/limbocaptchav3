@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<!--
+  Адаптация под плагин LimboCaptcha.
+
+  Есть два режима работы - переключаются полем CONFIG.MODE ниже в <script>:
+
+  MODE = "database" (рекомендуется, используется по умолчанию в этом файле):
+    - страница отправляет ответ капчи на СВОЙ ЖЕ PHP-скрипт submit.php (тот же домен),
+      он кладёт ответ в общую БД, а плагин на прокси сам проверяет его через Google
+      и обновляет статус; страница узнаёт результат через опрос status.php.
+    - секреты (google secret-key, http.api-key) браузеру вообще не видны.
+    - нужны файлы db.php, submit.php, status.php (лежат рядом, см. эту папку)
+      и доступ этого хостинга к той же БД, что использует плагин (database.type: mysql
+      в config.yml плагина).
+
+  MODE = "http":
+    - страница сама шлёт токен + ответ капчи напрямую в HTTP API плагина.
+    - проще в настройке (не нужен PHP/своя БД на сайте), но http.api-key виден
+      в исходном коде страницы, и нужно, чтобы порт плагина был доступен с сайта.
+
+  Что поправить перед заливкой - блок CONFIG внутри <script> внизу.
+-->
+<html lang="ru">
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <link rel="icon" href="https://reallyworld.me/favicon.ico">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="manifest" href="https://captcha.reallyworld.me/manifest.json">
+    <title>FakeWorld — Дополнительная проверка</title>
+
+    <!-- Google reCAPTCHA v2 -->
+    <script src="https://www.google.com/recaptcha/api.js?onload=onReCaptchaLoad&render=explicit" async defer></script>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: #ffffff;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #1a1a2e;
+        }
+
+        .v2-page {
+            width: 100%;
+            max-width: 440px;
+            padding: 20px;
+        }
+
+        .v2-card {
+            background: #ffffff;
+            border-radius: 24px;
+            padding: 40px 30px;
+            border: 1px solid #e5e7eb;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06);
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+
+        .v2-logo {
+            margin-bottom: 24px;
+        }
+
+        .v2-logo img {
+            width: 64px;
+            height: 64px;
+            border-radius: 16px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        .v2-title {
+            font-size: 22px;
+            font-weight: 700;
+            color: #1a1a2e;
+            margin-bottom: 12px;
+        }
+
+        .v2-subtitle {
+            font-size: 14px;
+            color: #6b7280;
+            line-height: 1.5;
+            margin-bottom: 30px;
+        }
+
+        .v2-message {
+            font-size: 14px;
+            color: #6b7280;
+            line-height: 1.6;
+            margin-bottom: 20px;
+            padding: 0 10px;
+        }
+
+        .v2-turnstile {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 20px;
+            min-height: 78px;
+        }
+
+        .v2-divider {
+            height: 1px;
+            background: #e5e7eb;
+            margin: 30px 0;
+        }
+
+        .v2-footer {
+            font-size: 13px;
+            color: #9ca3af;
+        }
+
+        .v2-footer a {
+            color: #6366f1;
+            text-decoration: none;
+            transition: color 0.2s;
+        }
+
+        .v2-footer a:hover {
+            color: #4f46e5;
+            text-decoration: underline;
+        }
+
+        .v2-result-icon {
+            margin-bottom: 24px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .v2-result-icon svg {
+            width: 64px;
+            height: 64px;
+        }
+
+        .v2-cross-path {
+            stroke: #ef4444;
+            stroke-width: 2;
+            stroke-linecap: round;
+        }
+
+        .v2-tips {
+            text-align: left;
+            margin: 24px 0;
+            padding: 0 10px;
+        }
+
+        .v2-tip {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 0;
+            color: #6b7280;
+            font-size: 13px;
+        }
+
+        .v2-tip svg {
+            width: 20px;
+            height: 20px;
+            flex-shrink: 0;
+            color: #9ca3af;
+        }
+
+        .v2-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            color: #6366f1;
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: 500;
+            padding: 10px 20px;
+            border-radius: 12px;
+            transition: all 0.3s;
+            margin-top: 10px;
+        }
+
+        .v2-link:hover {
+            background: rgba(99, 102, 241, 0.08);
+        }
+
+        .v2-link.is-blocked {
+            color: #ef4444;
+        }
+
+        .v2-link.is-blocked:hover {
+            background: rgba(239, 68, 68, 0.08);
+        }
+
+        .v2-link.is-success {
+            color: #10b981;
+        }
+
+        .v2-link.is-success:hover {
+            background: rgba(16, 185, 129, 0.08);
+        }
+
+        .v2-progress-wrap {
+            margin-top: 20px;
+            text-align: center;
+        }
+
+        .v2-progress-track {
+            width: 100%;
+            height: 4px;
+            background: #e5e7eb;
+            border-radius: 2px;
+            overflow: hidden;
+            margin-bottom: 8px;
+        }
+
+        .v2-progress-bar {
+            height: 100%;
+            border-radius: 2px;
+            transition: width 1s linear;
+        }
+
+        .v2-progress-bar.is-blocked {
+            background: #ef4444;
+        }
+
+        .v2-progress-bar.is-success {
+            background: #10b981;
+        }
+
+        .v2-hint {
+            font-size: 12px;
+            color: #9ca3af;
+        }
+
+        .verify-btn {
+            display: inline-block;
+            background: #6366f1;
+            color: #ffffff;
+            border: 1px solid #6366f1;
+            padding: 12px 32px;
+            border-radius: 12px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-top: 16px;
+            transition: all 0.3s;
+        }
+
+        .verify-btn:hover:not(:disabled) {
+            background: #4f46e5;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+        }
+
+        .verify-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .status-message {
+            font-size: 13px;
+            color: #10b981;
+            margin-top: 12px;
+            min-height: 20px;
+        }
+
+        .status-message.error {
+            color: #ef4444;
+        }
+
+        .status-message.info {
+            color: #6b7280;
+        }
+
+        .success-circle {
+            stroke: #10b981;
+            stroke-width: 1.5;
+            fill: none;
+        }
+
+        .success-checkmark {
+            stroke: #10b981;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            stroke-dasharray: 50;
+            stroke-dashoffset: 50;
+            animation: drawCheck 0.5s ease forwards 0.2s;
+        }
+
+        @keyframes drawCheck {
+            to {
+                stroke-dashoffset: 0;
+            }
+        }
+
+        .page {
+            display: none;
+        }
+
+        .page.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .v2-card {
+            animation: fadeIn 0.4s ease;
+        }
+    </style>
+</head>
+<body>
+<!-- Страница 1: Проверка капчи -->
+<div id="captchaPage" class="page active">
+    <div class="v2-page">
+        <div class="v2-card">
+            <div class="v2-logo">
+                <img src="https://cdn.easydonate.ru/images/logos/d9/5d/d95db78053c1b73ce72c86a099390df99bb871dcc5ed115acbcba6af4b6b4fb4.png" alt="FakeWorld">
+            </div>
+
+            <div class="v2-title">Проверка безопасности</div>
+
+            <div class="v2-subtitle">
+                Подтвердите, что вы не робот,<br>чтобы подключиться к серверу
+            </div>
+
+            <!-- Google reCAPTCHA v2 -->
+            <div class="v2-turnstile">
+                <div id="recaptchaWidget"></div>
+            </div>
+
+            <button id="verifyBtn" class="verify-btn">
+                Подтвердить и продолжить
+            </button>
+
+            <div id="statusMessage" class="status-message"></div>
+
+            <div class="v2-divider"></div>
+
+            <div class="v2-footer">
+                © 2026 <a href="https://fakeworld.pw/">FakeWorld</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Страница 2: Провал проверки -->
+<div id="failedPage" class="page">
+    <div class="v2-page">
+        <div class="v2-card">
+            <div class="v2-result-icon">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path class="v2-cross-path" d="M7 7l10 10"></path>
+                    <path class="v2-cross-path" d="M17 7L7 17"></path>
+                </svg>
+            </div>
+
+            <div class="v2-title">Подключение заблокировано</div>
+
+            <div id="failedMessage" class="v2-message">
+                Система защиты сервера заблокировала ваше подключение.
+            </div>
+
+            <div class="v2-tips">
+                <div class="v2-tip">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18.36 6.64a9 9 0 11-12.73 0M12 2v10"></path>
+                    </svg>
+                    <span>Отключите VPN или прокси</span>
+                </div>
+                <div class="v2-tip">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M5 12.55a11 11 0 0114 0M8.53 16.11a6 6 0 016.95 0M12 20h.01"></path>
+                    </svg>
+                    <span>Проверьте интернет-соединение</span>
+                </div>
+                <div class="v2-tip">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M23 4v6h-6M1 20v-6h6"></path>
+                        <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"></path>
+                    </svg>
+                    <span>Зайдите на сервер заново и получите новую ссылку</span>
+                </div>
+            </div>
+
+            <button id="retryBtn" class="verify-btn" style="background:#ef4444;border-color:#ef4444;">
+                Попробовать снова
+            </button>
+
+            <a href="https://fakeworld.pw/" class="v2-link is-blocked">
+                Перейти на сайт
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M12 5l7 7-7 7"></path>
+                </svg>
+            </a>
+
+            <div class="v2-divider"></div>
+
+            <div class="v2-footer">
+                © 2026 <a href="https://fakeworld.pw/">FakeWorld</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Страница 3: Успешная проверка -->
+<div id="successPage" class="page">
+    <div class="v2-page">
+        <div class="v2-card">
+            <div class="v2-result-icon">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <circle class="success-circle" cx="12" cy="12" r="10"/>
+                    <path class="success-checkmark" d="M8 12l3 3 5-5"/>
+                </svg>
+            </div>
+
+            <div class="v2-title">Проверка пройдена</div>
+
+            <div class="v2-message">
+                Вы успешно подтвердили, что не являетесь роботом.
+                Вернитесь в Minecraft — сервер автоматически переместит вас
+                на страницу авторизации, ничего дополнительно нажимать не нужно.
+            </div>
+
+            <div class="v2-tips">
+                <div class="v2-tip">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M22 11.08V12a10 10 0 11-5.93-9.14"></path>
+                        <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                    </svg>
+                    <span>Проверка безопасности завершена</span>
+                </div>
+                <div class="v2-tip">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                        <path d="M7 11V7a5 5 0 0110 0v4"></path>
+                    </svg>
+                    <span>Подключение к серверу разрешено</span>
+                </div>
+                <div class="v2-tip">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                    </svg>
+                    <span>Добро пожаловать на FakeWorld!</span>
+                </div>
+            </div>
+
+            <a href="https://fakeworld.pw/" class="v2-link is-success">
+                На сайт
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M12 5l7 7-7 7"></path>
+                </svg>
+            </a>
+
+            <div class="v2-progress-wrap">
+                <div class="v2-progress-track">
+                    <div id="successProgressBar" class="v2-progress-bar is-success" style="width: 100%;"></div>
+                </div>
+                <div id="successHint" class="v2-hint">Эту вкладку можно закрыть через <span id="successCountdown">15</span> сек.</div>
+            </div>
+
+            <div class="v2-divider"></div>
+
+            <div class="v2-footer">
+                © 2026 <a href="https://fakeworld.pw/">FakeWorld</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ==================== CONFIG - поправьте под ваш сервер ====================
+    const CONFIG = {
+        // recaptcha.site-key из config.yml плагина LimboCaptcha
+        SITE_KEY: "6LeXhTotAAAAAJeekHvPM3KuxMKOmuuzP4Phwn3N",
+
+        // "http"     - страница сама шлёт токен+ответ капчи в HTTP API плагина (VERIFY_ENDPOINT).
+        //              Требует API_KEY прямо в этом файле (виден в исходном коде страницы).
+        // "database" - страница шлёт ответ капчи на свой же PHP-скрипт (submit.php), который
+        //              кладёт его в общую БД, а дальше опрашивает status.php, пока плагин
+        //              на стороне прокси сам не проверит ответ через Google и не обновит статус.
+        //              Секреты (google secret-key, http.api-key) браузеру вообще не видны.
+        // Должно совпадать с integration.mode в config.yml плагина.
+        MODE: "database",
+
+        // --- нужно для MODE = "http" ---
+        VERIFY_ENDPOINT: "https://your-proxy-domain.example.com/api/verify",
+        API_KEY: "CHANGE_ME_RANDOM_STRING",
+
+        // --- нужно для MODE = "database" ---
+        // Обычно submit.php/status.php лежат рядом с этой страницей на том же домене,
+        // тогда достаточно относительных путей и CORS вообще не нужен.
+        SUBMIT_ENDPOINT: "submit.php",
+        STATUS_ENDPOINT: "status.php",
+        // Как часто (мс) опрашивать status.php после отправки ответа капчи
+        STATUS_POLL_INTERVAL_MS: 1500,
+        // Сколько максимум ждать ответа от плагина, прежде чем показать ошибку (мс)
+        STATUS_POLL_TIMEOUT_MS: 30000,
+
+        // Через сколько секунд предлагать закрыть вкладку после успеха
+        SUCCESS_AUTOCLOSE_SECONDS: 15
+    };
+    // =============================================================================
+
+    let recaptchaWidget = null;
+    let successCountdownInterval = null;
+    let statusPollTimer = null;
+    let statusPollDeadline = 0;
+
+    const token = new URLSearchParams(window.location.search).get("token");
+
+    const verifyBtn = document.getElementById("verifyBtn");
+    const retryBtn = document.getElementById("retryBtn");
+    const statusMessage = document.getElementById("statusMessage");
+    const failedMessage = document.getElementById("failedMessage");
+
+    // Если в ссылке нет токена - показывать капчу нет смысла, ссылка невалидна/устарела.
+    if (!token) {
+        setStatus("Ссылка недействительна: отсутствует token. Зайдите на сервер заново, чтобы получить новую ссылку.", "error");
+        verifyBtn.disabled = true;
+    }
+
+    function showPage(pageId) {
+        document.querySelectorAll(".page").forEach(page => page.classList.remove("active"));
+        document.getElementById(pageId).classList.add("active");
+
+        if (successCountdownInterval) {
+            clearInterval(successCountdownInterval);
+            successCountdownInterval = null;
+        }
+        if (statusPollTimer) {
+            clearTimeout(statusPollTimer);
+            statusPollTimer = null;
+        }
+    }
+
+    function setStatus(text, type) {
+        statusMessage.textContent = text;
+        statusMessage.className = "status-message" + (type ? " " + type : "");
+    }
+
+    function startSuccessCountdown() {
+        let seconds = CONFIG.SUCCESS_AUTOCLOSE_SECONDS;
+        const countdownEl = document.getElementById("successCountdown");
+        const progressBar = document.getElementById("successProgressBar");
+        const total = seconds;
+
+        countdownEl.textContent = seconds;
+        progressBar.style.width = "100%";
+
+        successCountdownInterval = setInterval(() => {
+            seconds--;
+            countdownEl.textContent = Math.max(seconds, 0);
+            progressBar.style.width = Math.max(seconds / total * 100, 0) + "%";
+
+            if (seconds <= 0) {
+                clearInterval(successCountdownInterval);
+                successCountdownInterval = null;
+                // Пытаемся закрыть вкладку (сработает только если она была открыта скриптом/новым окном,
+                // из соображений безопасности браузеры блокируют close() для обычных вкладок).
+                window.close();
+            }
+        }, 1000);
+    }
+
+    function onCaptchaSuccess() {
+        setStatus("Капча пройдена. Нажмите кнопку, чтобы подтвердить.", "info");
+    }
+
+    function onCaptchaExpired() {
+        setStatus("Время проверки истекло, пройдите капчу ещё раз.", "error");
+        if (recaptchaWidget !== null) {
+            grecaptcha.reset(recaptchaWidget);
+        }
+    }
+
+    function onCaptchaError() {
+        setStatus("Ошибка загрузки капчи. Обновите страницу.", "error");
+    }
+
+    function onReCaptchaLoad() {
+        recaptchaWidget = grecaptcha.render("recaptchaWidget", {
+            "sitekey": CONFIG.SITE_KEY,
+            "callback": onCaptchaSuccess,
+            "expired-callback": onCaptchaExpired,
+            "error-callback": onCaptchaError,
+            "theme": "light"
+        });
+    }
+
+    function describeError(errorCode) {
+        switch (errorCode) {
+            case "captcha_failed":
+                return "Google не подтвердил прохождение капчи. Попробуйте ещё раз.";
+            case "unknown_or_completed_session":
+            case "unknown_session":
+                return "Сессия устарела или уже была использована. Зайдите на сервер заново за новой ссылкой.";
+            case "unauthorized":
+                return "Ошибка конфигурации страницы (неверный API-ключ). Сообщите администратору.";
+            case "missing_token":
+            case "missing_fields":
+            case "invalid_token_format":
+                return "Ссылка повреждена: отсутствует или некорректен токен.";
+            case "db_connection_failed":
+                return "Сайт временно не может связаться с базой данных. Попробуйте чуть позже.";
+            case "timeout":
+                return "Проверка заняла слишком много времени. Попробуйте ещё раз.";
+            default:
+                return "Проверка не пройдена. Попробуйте ещё раз.";
+        }
+    }
+
+    /**
+     * Режим MODE = "http": страница сама проверяет капчу через HTTP API плагина
+     * и сразу получает финальный результат одним запросом.
+     */
+    function submitViaHttp(captchaResponse) {
+        const body = new URLSearchParams();
+        body.set("token", token);
+        body.set("g-recaptcha-response", captchaResponse);
+
+        fetch(CONFIG.VERIFY_ENDPOINT, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "X-LimboCaptcha-Key": CONFIG.API_KEY
+            },
+            body: body.toString()
+        })
+            .then(res => res.json().then(data => ({status: res.status, data: data})))
+            .then(({status, data}) => {
+                if (status === 200 && data.ok) {
+                    showPage("successPage");
+                    startSuccessCountdown();
+                } else {
+                    failedMessage.textContent = describeError(data.error);
+                    showPage("failedPage");
+                }
+            })
+            .catch(() => {
+                setStatus("Не удалось связаться с сервером проверки. Проверьте интернет и повторите попытку.", "error");
+            })
+            .finally(() => {
+                verifyBtn.disabled = false;
+                if (recaptchaWidget !== null) {
+                    grecaptcha.reset(recaptchaWidget);
+                }
+            });
+    }
+
+    /**
+     * Режим MODE = "database": страница кладёт ответ капчи в БД через свой же
+     * submit.php, а финальное решение (Google siteverify) принимает плагин
+     * на стороне прокси асинхронно - поэтому дальше опрашиваем status.php.
+     */
+    function submitViaDatabase(captchaResponse) {
+        const body = new URLSearchParams();
+        body.set("token", token);
+        body.set("g-recaptcha-response", captchaResponse);
+
+        fetch(CONFIG.SUBMIT_ENDPOINT, {
+            method: "POST",
+            headers: {"Content-Type": "application/x-www-form-urlencoded"},
+            body: body.toString()
+        })
+            .then(res => res.json().then(data => ({status: res.status, data: data})))
+            .then(({status, data}) => {
+                if (status !== 200 || !data.ok) {
+                    failedMessage.textContent = describeError(data.error);
+                    showPage("failedPage");
+                    resetVerifyButton();
+                    return;
+                }
+
+                setStatus("Ответ отправлен, ждём подтверждения от сервера...", "info");
+                statusPollDeadline = Date.now() + CONFIG.STATUS_POLL_TIMEOUT_MS;
+                pollStatus();
+            })
+            .catch(() => {
+                setStatus("Не удалось отправить ответ капчи на сайт. Проверьте интернет и повторите попытку.", "error");
+                resetVerifyButton();
+            });
+    }
+
+    function pollStatus() {
+        if (Date.now() > statusPollDeadline) {
+            failedMessage.textContent = describeError("timeout");
+            showPage("failedPage");
+            resetVerifyButton();
+            return;
+        }
+
+        fetch(CONFIG.STATUS_ENDPOINT + "?token=" + encodeURIComponent(token))
+            .then(res => res.json())
+            .then(data => {
+                const currentStatus = data.status;
+
+                if (currentStatus === "SUCCESS") {
+                    showPage("successPage");
+                    startSuccessCountdown();
+                } else if (currentStatus === "FAILED") {
+                    failedMessage.textContent = describeError("captcha_failed");
+                    showPage("failedPage");
+                    resetVerifyButton();
+                } else if (currentStatus === "EXPIRED") {
+                    failedMessage.textContent = describeError("unknown_or_completed_session");
+                    showPage("failedPage");
+                    resetVerifyButton();
+                } else {
+                    // PENDING / VERIFYING - плагин ещё не закончил проверку, спрашиваем ещё раз
+                    statusPollTimer = setTimeout(pollStatus, CONFIG.STATUS_POLL_INTERVAL_MS);
+                }
+            })
+            .catch(() => {
+                // Временная сетевая ошибка - пробуем ещё раз, не сдаёмся сразу
+                statusPollTimer = setTimeout(pollStatus, CONFIG.STATUS_POLL_INTERVAL_MS);
+            });
+    }
+
+    function resetVerifyButton() {
+        verifyBtn.disabled = false;
+        if (recaptchaWidget !== null) {
+            grecaptcha.reset(recaptchaWidget);
+        }
+    }
+
+    /**
+     * Основной обработчик кнопки - решение "пройдена/не пройдена" в обоих режимах
+     * принимает ИСКЛЮЧИТЕЛЬНО сервер (плагин), эта страница только показывает результат.
+     */
+    function submitVerification() {
+        if (!token) {
+            setStatus("Ссылка недействительна: отсутствует token.", "error");
+            return;
+        }
+
+        const captchaResponse = recaptchaWidget !== null ? grecaptcha.getResponse(recaptchaWidget) : "";
+
+        if (!captchaResponse) {
+            setStatus("Сначала пройдите проверку выше, отметив чекбокс.", "error");
+            return;
+        }
+
+        verifyBtn.disabled = true;
+        setStatus("Проверяем...", "info");
+
+        if (CONFIG.MODE === "database") {
+            submitViaDatabase(captchaResponse);
+        } else {
+            submitViaHttp(captchaResponse);
+        }
+    }
+
+    verifyBtn.addEventListener("click", submitVerification);
+
+    retryBtn.addEventListener("click", () => {
+        showPage("captchaPage");
+        setStatus("", "");
+    });
+</script>
+</body>
+</html>
